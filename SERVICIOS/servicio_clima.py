@@ -9,7 +9,7 @@ from SERVICIOS.cliente_api import ClienteAPI, RespuestaInvalida
 
 
 class UbicacionAmbigua(ValueError):
-    """La ubicación del proyecto necesita precisar región o coordenadas."""
+    """Para obtener la ubicación del proyecto es necesario detallar región o coordenadas."""
 
 
 ESTADOS_WMO = {
@@ -42,6 +42,7 @@ def _numero(valor, minimo, maximo):
 
 
 class ServicioClima:
+    # Usamos dos servicios de open-meteo ya que la API del tiempo solo recibe coordenadas. El uso de ambos enlaces ayudan a aplicar los conceptos de usabilidad.
     GEOCODIFICACION = "https://geocoding-api.open-meteo.com/v1/search"
     PRONOSTICO = "https://api.open-meteo.com/v1/forecast"
 
