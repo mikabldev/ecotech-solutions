@@ -1,6 +1,7 @@
 """Pruebas reproducibles de contratos y fallas, sin conexiones externas."""
 
 import unittest
+from datetime import datetime, timezone
 from decimal import Decimal
 from unittest.mock import Mock, patch
 
@@ -33,6 +34,10 @@ def serie(codigo, filas):
 
 class PruebasClima(unittest.TestCase):
     def setUp(self):
+        reloj = patch("SERVICIOS.servicio_clima.datetime", wraps=datetime)
+        self.reloj = reloj.start()
+        self.addCleanup(reloj.stop)
+        self.reloj.now.return_value = datetime(2026, 12, 5, 16, tzinfo=timezone.utc)
         self.cliente = Mock()
         self.servicio = ServicioClima(self.cliente)
         self.proyecto = {"id": 7, "ciudad": "Santiago", "pais_codigo": "CL"}
@@ -94,6 +99,76 @@ class PruebasClima(unittest.TestCase):
             self.cliente.obtener_json.side_effect = [ubicaciones(), datos]
             with self.subTest(campo=campo), self.assertRaises(RespuestaInvalida):
                 self.servicio.consultar_clima(self.proyecto)
+
+    def test_coordenadas_extremas_no_consultan(self):
+        for valor in (10**400, -(10**400), float("inf"), float("nan"), True):
+            for campo in ("latitud", "longitud"):
+                proyecto = {**self.proyecto, "latitud": 0, "longitud": 0, campo: valor}
+                with self.subTest(campo=campo, valor=valor), self.assertRaises(ValueError):
+                    self.servicio.consultar_clima(proyecto)
+        self.cliente.obtener_json.assert_not_called()
+
+    def test_numeros_extremos_del_proveedor(self):
+        for campo in ("temperature_2m", "relative_humidity_2m"):
+            datos = clima()
+            datos["current"][campo] = 10**400
+            self.cliente.obtener_json.side_effect = [ubicaciones(), datos]
+            with self.subTest(campo=campo), self.assertRaises(RespuestaInvalida):
+                self.servicio.consultar_clima(self.proyecto)
+        datos = ubicaciones()
+        datos["results"][0]["latitude"] = 10**400
+        self.cliente.obtener_json.side_effect = [datos]
+        with self.assertRaises(RespuestaInvalida):
+            self.servicio.consultar_clima(self.proyecto)
+
+    def test_fechas_y_zonas_invalidas(self):
+        for fecha in (None, "2026-12-05", "1900-01-01T13:00", "2026-12-05T25:00",
+                      "2026-12-05T13:00Z", "2026-12-05T13:00-03:00"):
+            datos = clima()
+            datos["current"]["time"] = fecha
+            self.cliente.obtener_json.side_effect = [ubicaciones(), datos]
+            with self.subTest(fecha=fecha), self.assertRaises(RespuestaInvalida):
+                self.servicio.consultar_clima(self.proyecto)
+        for zona in (None, "", " ", "zona_inexistente", "../UTC", 123):
+            datos = clima()
+            datos["timezone"] = zona
+            self.cliente.obtener_json.side_effect = [ubicaciones(), datos]
+            with self.subTest(zona=zona), self.assertRaises(RespuestaInvalida):
+                self.servicio.consultar_clima(self.proyecto)
+
+    def test_limites_de_antiguedad_y_adelanto(self):
+        for hora, valido in (("11:00", True), ("10:59:59", False),
+                              ("13:15", True), ("13:15:01", False)):
+            datos = clima()
+            datos["current"]["time"] = "2026-12-05T" + hora
+            self.cliente.obtener_json.side_effect = [ubicaciones(), datos]
+            with self.subTest(hora=hora):
+                if valido:
+                    resultado = self.servicio.consultar_clima(self.proyecto)
+                    self.assertEqual(resultado["fecha_dato"], datos["current"]["time"])
+                else:
+                    with self.assertRaises(RespuestaInvalida):
+                        self.servicio.consultar_clima(self.proyecto)
+
+    def test_cambio_horario_hora_inexistente(self):
+        datos = clima()
+        datos["timezone"] = "America/New_York"
+        datos["current"]["time"] = "2026-03-08T02:30"
+        self.reloj.now.return_value = datetime(2026, 3, 8, 7, 30, tzinfo=timezone.utc)
+        self.cliente.obtener_json.side_effect = [ubicaciones(), datos]
+        with self.assertRaisesRegex(RespuestaInvalida, "fecha inválida"):
+            self.servicio.consultar_clima(self.proyecto)
+
+    def test_cambio_horario_hora_repetida(self):
+        for hora_utc in (5, 6):
+            datos = clima()
+            datos["timezone"] = "America/New_York"
+            datos["current"]["time"] = "2026-11-01T01:30"
+            self.reloj.now.return_value = datetime(2026, 11, 1, hora_utc, 30, tzinfo=timezone.utc)
+            self.cliente.obtener_json.side_effect = [ubicaciones(), datos]
+            with self.subTest(hora_utc=hora_utc):
+                self.assertEqual(self.servicio.consultar_clima(self.proyecto)["fecha_dato"],
+                                 "2026-11-01T01:30")
 
 
 class PruebasCambio(unittest.TestCase):
