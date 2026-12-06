@@ -1,9 +1,11 @@
 """Clima actual del proyecto mediante geocodificación y pronóstico de Open-Meteo."""
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
+import re
 import unicodedata
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from SERVICIOS.cliente_api import ClienteAPI, RespuestaInvalida
 
@@ -38,13 +40,16 @@ def _normalizar(texto):
 
 def _numero(valor, minimo, maximo):
     return (not isinstance(valor, bool) and isinstance(valor, (int, float))
-            and math.isfinite(valor) and minimo <= valor <= maximo)
+            and minimo <= valor <= maximo and math.isfinite(valor))
 
 
 class ServicioClima:
     # Usamos dos servicios de open-meteo ya que la API del tiempo solo recibe coordenadas. El uso de ambos enlaces ayudan a aplicar los conceptos de usabilidad.
     GEOCODIFICACION = "https://geocoding-api.open-meteo.com/v1/search"
     PRONOSTICO = "https://api.open-meteo.com/v1/forecast"
+    # Margen para retrasos del proveedor y pequeños desfases del reloj.
+    ANTIGUEDAD_MAXIMA = timedelta(hours=2)
+    ADELANTO_MAXIMO = timedelta(minutes=15)
 
     def __init__(self, cliente=None):
         self.cliente = cliente if cliente is not None else ClienteAPI()
@@ -77,11 +82,14 @@ class ServicioClima:
             "temperature_unit": "celsius", "timezone": "auto", "forecast_days": 1,
         })
         actual, unidades = datos.get("current"), datos.get("current_units")
+
         if not isinstance(actual, dict) or not isinstance(unidades, dict):
             raise RespuestaInvalida("Open-Meteo no entregó las condiciones actuales.")
+        
         temperatura = actual.get("temperature_2m")
         humedad = actual.get("relative_humidity_2m")
         codigo = actual.get("weather_code")
+        
         if (not _numero(temperatura, -100, 100) or not _numero(humedad, 0, 100)
                 or type(codigo) is not int or codigo not in ESTADOS_WMO
                 or unidades.get("temperature_2m") != "°C"
@@ -89,12 +97,32 @@ class ServicioClima:
             raise RespuestaInvalida("Open-Meteo entregó valores o unidades de clima inválidos.")
         fecha = actual.get("time")
         zona = datos.get("timezone")
+        ahora = datetime.now(timezone.utc)
         try:
-            datetime.fromisoformat(fecha)
-        except (TypeError, ValueError):
+            if not isinstance(zona, str) or not zona:
+                raise ValueError
+            zona_validada = ZoneInfo(zona)
+        except (ValueError, ZoneInfoNotFoundError):
+            raise RespuestaInvalida("Open-Meteo entregó una zona horaria inválida.") from None
+        try:
+            # El contrato solicitado devuelve una hora local ISO, sin offset.
+            if not isinstance(fecha, str) or not re.fullmatch(
+                    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?", fecha):
+                raise ValueError
+            local = datetime.fromisoformat(fecha)
+            instantes = []
+            for fold in (0, 1):
+                instante = local.replace(tzinfo=zona_validada, fold=fold).astimezone(timezone.utc)
+                # Descarta horas inexistentes durante el salto de horario de verano.
+                if instante.astimezone(zona_validada).replace(tzinfo=None) == local:
+                    instantes.append(instante)
+            if not instantes:
+                raise ValueError
+        except (TypeError, ValueError, OverflowError):
             raise RespuestaInvalida("Open-Meteo entregó una fecha inválida.") from None
-        if not isinstance(zona, str) or not zona:
-            raise RespuestaInvalida("Open-Meteo no indicó la zona horaria.")
+        if not any(-self.ADELANTO_MAXIMO <= ahora - instante <= self.ANTIGUEDAD_MAXIMA
+                   for instante in instantes):
+            raise RespuestaInvalida("Open-Meteo entregó condiciones desactualizadas o futuras.")
         return {
             "proyecto_id": _campo(proyecto, "id"), "ciudad": ciudad, "pais_codigo": pais,
             "latitud": latitud, "longitud": longitud,
@@ -102,7 +130,7 @@ class ServicioClima:
             "humedad": humedad, "unidad_humedad": "%",
             "codigo_clima": codigo, "estado": ESTADOS_WMO[codigo],
             "fecha_dato": fecha, "zona_horaria": zona,
-            "fecha_consulta": datetime.now(timezone.utc).isoformat(), "fuente": "Open-Meteo",
+            "fecha_consulta": ahora.isoformat(), "fuente": "Open-Meteo",
         }
 
     def _resolver_ubicacion(self, ciudad, pais, region):
