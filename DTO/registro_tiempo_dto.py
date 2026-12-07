@@ -136,3 +136,6 @@ class RegistroTiempo:
             f"Registro #{self.__id_registro} | Empleado: {nombre_emp} | "
             f"Fecha: {self.__fecha} | Horas: {self.__horas_trabajadas}{aviso_extra}"
         )
+﻿# Clase pendiente de implementación según el modelo definitivo del proyecto.
+# class RegistroTiempo:
+#     pass

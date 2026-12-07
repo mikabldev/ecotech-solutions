@@ -2,7 +2,7 @@ from DTO.empleado_dto import Empleado
 
 
 class EmpleadoDAO:
-    def _init_(self, conexion):
+    def __init__(self, conexion):
         self.conexion = conexion
 
     def buscar_por_rut(self, rut):
