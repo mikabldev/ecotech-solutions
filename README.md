@@ -1,5 +1,19 @@
 # EcoTech Solutions
 
+## Base de datos MySQL
+
+Los DAO usan MySQL mediante `mysql-connector-python`. Instala las dependencias
+con `python -m pip install -r requirements.txt`, crea previamente una base de
+datos llamada `ecotech` (o define otro nombre en `ECOTECH_DB_NAME`) y configura
+`ECOTECH_DB_USER` y `ECOTECH_DB_PASSWORD`. Opcionalmente puedes definir
+`ECOTECH_DB_HOST` y `ECOTECH_DB_PORT`. El esquema está en
+`BASE/ecotech_base.sql`; también puede crearse llamando a
+`Conexion().crear_tablas()`. No incluyas credenciales reales en el repositorio.
+
+Las escrituras se confirman al salir normalmente de `with Conexion() as conexion`
+y se revierten si ocurre una excepción. El menú de `main.py` todavía usa cuentas
+de demostración y no autentica contra MySQL.
+
 Sistema académico de gestión de empleados y proyectos. Actualmente están implementados los servicios de clima y conversión de monedas. El modelo de dominio, los menús, la autenticación y la persistencia siguen pendientes; estos servicios no constituyen todavía la aplicación completa ni acreditan acceso autenticado o almacenamiento local.
 
 ## Preparación
