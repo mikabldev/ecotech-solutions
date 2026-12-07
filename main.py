@@ -1,148 +1,268 @@
-"""Interfaz de consola provisional para recorrer los flujos por rol.
-
-Las cuentas de demostración no sustituyen la autenticación ni la persistencia.
-"""
-
+"""Interfaz de consola de EcoTech Solutions conectada a MySQL."""
 from getpass import getpass
 
-from SERVICIOS.cliente_api import ErrorServicioExterno
+from DAO.conexion import Conexion
+from DAO.cuenta_acceso_dao import CuentaAccesoDAO
+from DAO.departamento_dao import DepartamentoDAO
+from DAO.empleado_dao import EmpleadoDAO
+from DAO.proyecto_dao import ProyectoDAO
+from DAO.consulta_externa_dao import ConsultaExternaDAO
+from SERVICIOS.autenticacion import Autenticacion
+from SERVICIOS.gestion_personal import GestionPersonal
+from SERVICIOS.gestion_proyectos import GestionProyectos
+from SERVICIOS.servicio_reportes import ServicioReportes
 from SERVICIOS.servicio_clima import ServicioClima
 from SERVICIOS.servicio_tipo_de_cambio import ServicioTipoDeCambio
+from SERVICIOS.cliente_api import ErrorServicioExterno
 
 
-# Solo para la demostración local. Sustituir por Autenticacion y CuentaAccesoDAO.
-CUENTAS_DEMO = {
-    "empleado": ("empleado@demo.local", "demo-empleado"),
-    "gerente": ("gerente@demo.local", "demo-gerente"),
-    "administrador": ("admin@demo.local", "demo-admin"),
-}
+def numero(etiqueta):
+    valor = int(input(etiqueta).strip())
+    if valor <= 0:
+        raise ValueError("El ID debe ser positivo.")
+    return valor
 
 
-def validar_ingreso(rol, correo, clave):
-    """Valida los datos de la sesión simulada y devuelve True o False."""
-    if rol not in CUENTAS_DEMO or not correo or not clave:
-        return False
-    correo_demo, clave_demo = CUENTAS_DEMO[rol]
-    return correo.strip().lower() == correo_demo and clave == clave_demo
+def mostrar(filas):
+    if isinstance(filas, list):
+        for fila in filas:
+            print(fila)
+        if not filas:
+            print("No hay registros.")
+    else:
+        print(filas if filas is not None else "No se encontró el registro.")
 
 
-def ingresar(rol):
-    print(f"\nIngreso de {rol.title()} (demostración)")
-    print(f"Cuenta de prueba: {CUENTAS_DEMO[rol][0]} / {CUENTAS_DEMO[rol][1]}")
-    correo = input("Correo: ").strip()
-    clave = getpass("Contraseña: ")
-    if not validar_ingreso(rol, correo, clave):
-        print("Datos de ingreso incorrectos. No se abrió sesión.")
-        return False
-    print(f"Sesión de demostración iniciada como {rol}.")
-    return True
+def elegir_proyecto(conexion, sesion):
+    gestion = GestionProyectos(conexion)
+    if sesion["rol"] == "empleado":
+        proyectos = gestion.proyectos_de_empleado(sesion)
+    else:
+        proyectos = gestion.proyectos.listar()
+    mostrar([{"id_proyecto": p["id_proyecto"], "nombre": p["nombre"]}
+             for p in proyectos if p and p["activo"]])
+    elegido = numero("ID del proyecto: ")
+    proyecto = next((p for p in proyectos if p and p["activo"]
+                     and p["id_proyecto"] == elegido), None)
+    if proyecto is None:
+        raise ValueError("El proyecto no está disponible para esta cuenta.")
+    return proyecto
 
 
-def consultar_clima():
-    print("\nClima de proyecto (ubicación temporal; no se guarda)")
-    proyecto = {
-        "ciudad": input("Ciudad: ").strip(),
-        "pais_codigo": input("Código de país (ej. CL): ").strip().upper(),
-    }
-    region = input("Región (opcional): ").strip()
-    if region:
-        proyecto["region"] = region
-    try:
-        clima = ServicioClima().consultar_clima(proyecto)
-    except (ValueError, ErrorServicioExterno) as error:
-        print(f"No se pudo consultar el clima: {error}")
-        return
-    print(f"{clima['ciudad']}: {clima['temperatura']} {clima['unidad_temperatura']}, "
-          f"humedad {clima['humedad']} {clima['unidad_humedad']}, {clima['estado']}")
-    print(f"Dato: {clima['fecha_dato']} ({clima['zona_horaria']}). Fuente: {clima['fuente']}")
+def menu_proyecto(conexion, sesion):
+    proyecto = elegir_proyecto(conexion, sesion)
+    while True:
+        print(f"\nProyecto: {proyecto['nombre']}")
+        print("1. Consultar clima")
+        if sesion["rol"] == "empleado":
+            print("2. Registrar horas")
+        print("0. Volver")
+        opcion = input("Opción: ").strip()
+        if opcion == "0":
+            return
+        if opcion == "1":
+            resultado = ServicioClima().consultar_clima(proyecto)
+            identificador = ConsultaExternaDAO(conexion).guardar(
+                "clima", resultado, proyecto["id_proyecto"]
+            )
+            print(resultado)
+            print(f"Consulta guardada: {identificador}")
+        elif opcion == "2" and sesion["rol"] == "empleado":
+            identificador = GestionProyectos(conexion).registrar_horas(
+                sesion, proyecto["id_proyecto"], input("Fecha (AAAA-MM-DD): "),
+                input("Horas: "), input("Tarea: ")
+            )
+            print(f"Registro creado: {identificador}")
+        else:
+            print("Opción no válida.")
 
 
-def convertir_moneda():
-    print("\nConversión referencial; no se registra un pago")
-    monto = input("Monto: ").strip()
-    origen = input("Moneda de origen (CLP, USD, EUR): ").strip().upper()
-    destino = input("Moneda de destino (CLP, USD, EUR): ").strip().upper()
-    try:
-        resultado = ServicioTipoDeCambio().convertir(monto, origen, destino)
-    except (ValueError, ErrorServicioExterno) as error:
-        print(f"No se pudo convertir: {error}")
-        return
-    print(f"{resultado['monto_destino']} {resultado['moneda_destino']}")
-    print(f"Fecha de referencia: {resultado['fecha_dato'] or 'no aplica'}. "
-          f"Fuente: {resultado['fuente']}")
+def convertir(conexion):
+    resultado = ServicioTipoDeCambio().convertir(
+        input("Monto: ").strip(), input("Moneda origen: ").strip().upper(),
+        input("Moneda destino: ").strip().upper()
+    )
+    identificador = ConsultaExternaDAO(conexion).guardar("tipo_cambio", resultado)
+    print(resultado)
+    print(f"Consulta guardada: {identificador}")
 
 
-def pendiente(nombre):
-    print(f"{nombre}: flujo previsto; falta implementar servicio y persistencia.")
+def crear_primer_administrador():
+    """Inicializa el sistema una sola vez, si no hay cuentas."""
+    with Conexion() as conexion:
+        conexion.crear_tablas()
+        cantidad = conexion.execute("SELECT COUNT(*) FROM cuenta_acceso").fetchone()[0]
+        if cantidad:
+            print("Ya existen cuentas. Inicie sesión como administrador.")
+            return
+        print("\nConfiguración inicial de administrador")
+        personal = GestionPersonal(conexion)
+        sesion_inicial = {"rol": "administrador", "activo": True}
+        departamento = personal.crear_departamento(
+            sesion_inicial, input("Nombre del departamento inicial: ")
+        )
+        correo = input("Correo del administrador: ")
+        empleado = personal.crear_empleado(
+            sesion_inicial, input("RUT: "), input("Nombre: "),
+            input("Apellido: "), correo, departamento
+        )
+        cuenta = Autenticacion(conexion).registrar(
+            empleado, correo, getpass("Contraseña (mínimo 8 caracteres): "),
+            "administrador"
+        )
+        print(f"Cuenta administradora creada: {cuenta}")
+
+
+def menu_empleado(conexion, sesion, opcion):
+    if opcion == "1":
+        mostrar(GestionPersonal(conexion).mis_datos(sesion))
+    elif opcion == "2":
+        mostrar(GestionProyectos(conexion).proyectos_de_empleado(sesion))
+    elif opcion == "3":
+        menu_proyecto(conexion, sesion)
+    else:
+        print("Opción no válida.")
+
+
+def menu_gerente(conexion, sesion, opcion):
+    gestion = GestionProyectos(conexion)
+    if opcion == "1":
+        mostrar(EmpleadoDAO(conexion).listar())
+    elif opcion == "2":
+        mostrar(gestion.proyectos.listar())
+    elif opcion == "3":
+        identificador = gestion.asignar(
+            sesion, numero("ID empleado: "), numero("ID proyecto: "),
+            input("Fecha inicio (AAAA-MM-DD): ")
+        )
+        print(f"Asignación creada: {identificador}")
+    elif opcion == "4":
+        proyecto = elegir_proyecto(conexion, sesion)
+        mostrar(ServicioReportes(conexion).horas_por_proyecto(
+            sesion, proyecto["id_proyecto"]
+        ))
+    elif opcion == "5":
+        menu_proyecto(conexion, sesion)
+    elif opcion == "6":
+        convertir(conexion)
+    else:
+        print("Opción no válida.")
+
+
+def menu_administrador(conexion, sesion, opcion):
+    personal = GestionPersonal(conexion)
+    proyectos = GestionProyectos(conexion)
+    if opcion == "1":
+        mostrar(DepartamentoDAO(conexion).listar())
+        identificador = personal.crear_departamento(
+            sesion, input("Nombre del nuevo departamento: ")
+        )
+        print(f"Departamento creado: {identificador}")
+    elif opcion == "2":
+        mostrar(EmpleadoDAO(conexion).listar())
+        identificador = personal.crear_empleado(
+            sesion, input("RUT: "), input("Nombre: "), input("Apellido: "),
+            input("Correo: "), numero("ID departamento: ")
+        )
+        print(f"Empleado creado: {identificador}")
+    elif opcion == "3":
+        mostrar(ProyectoDAO(conexion).listar())
+        identificador = proyectos.crear_proyecto(
+            sesion, input("Nombre: "), input("Ciudad: "), input("País (2 letras): ")
+        )
+        print(f"Proyecto creado: {identificador}")
+    elif opcion == "4":
+        id_empleado = numero("ID empleado: ")
+        if not EmpleadoDAO(conexion).buscar_por_id(id_empleado):
+            raise ValueError("El empleado no existe.")
+        identificador = Autenticacion(conexion).registrar(
+            id_empleado, input("Correo de acceso: "), getpass("Contraseña: "),
+            input("Rol (empleado/gerente/administrador): ").strip().lower()
+        )
+        print(f"Cuenta creada: {identificador}")
+    elif opcion == "5":
+        menu_proyecto(conexion, sesion)
+    elif opcion == "6":
+        convertir(conexion)
+    elif opcion == "7":
+        proyecto = elegir_proyecto(conexion, sesion)
+        mostrar(ServicioReportes(conexion).horas_por_proyecto(
+            sesion, proyecto["id_proyecto"]
+        ))
+    else:
+        print("Opción no válida.")
 
 
 MENUS = {
-    "empleado": {
-        "1": ("Ver mis datos", lambda: pendiente("Mis datos")),
-        "2": ("Ver mis proyectos", lambda: pendiente("Mis proyectos")),
-        "3": ("Registrar horas", lambda: pendiente("Registro de horas")),
-        "4": ("Consultar clima de un proyecto", consultar_clima),
-    },
-    "gerente": {
-        "1": ("Ver equipo y proyectos", lambda: pendiente("Equipo y proyectos")),
-        "2": ("Asignar empleados a proyectos", lambda: pendiente("Asignaciones")),
-        "3": ("Revisar registros de tiempo", lambda: pendiente("Registros de tiempo")),
-        "4": ("Consultar clima de un proyecto", consultar_clima),
-        "5": ("Convertir moneda", convertir_moneda),
-        "6": ("Generar reportes", lambda: pendiente("Reportes")),
-    },
-    "administrador": {
-        "1": ("Gestionar empleados", lambda: pendiente("Empleados")),
-        "2": ("Gestionar departamentos", lambda: pendiente("Departamentos")),
-        "3": ("Gestionar proyectos", lambda: pendiente("Proyectos")),
-        "4": ("Gestionar cuentas de acceso", lambda: pendiente("Cuentas de acceso")),
-        "5": ("Consultar clima de un proyecto", consultar_clima),
-        "6": ("Convertir moneda", convertir_moneda),
-        "7": ("Generar reportes", lambda: pendiente("Reportes")),
-    },
+    "empleado": ("Ver mis datos", "Ver mis proyectos", "Elegir proyecto"),
+    "gerente": ("Ver empleados", "Ver proyectos", "Asignar empleado",
+                "Reporte de horas", "Elegir proyecto", "Convertir moneda"),
+    "administrador": ("Crear departamento", "Crear empleado", "Crear proyecto",
+                      "Crear cuenta", "Elegir proyecto", "Convertir moneda",
+                      "Reporte de horas"),
 }
 
 
-def menu_rol(rol):
-    """Solo se llama después de validar el ingreso."""
-    opciones = MENUS[rol]
+def menu_rol(conexion, sesion):
+    rol = sesion["rol"]
     while True:
         print(f"\n--- Menú {rol.title()} ---")
-        for numero, (titulo, _) in opciones.items():
-            print(f"{numero}. {titulo}")
+        for numero_opcion, titulo in enumerate(MENUS[rol], 1):
+            print(f"{numero_opcion}. {titulo}")
         print("0. Cerrar sesión")
         opcion = input("Opción: ").strip()
         if opcion == "0":
-            print("Sesión cerrada.")
             return
-        accion = opciones.get(opcion)
-        if accion is None:
-            print("Opción no válida.")
-        else:
-            accion[1]()
+        try:
+            with conexion:
+                {"empleado": menu_empleado, "gerente": menu_gerente,
+                 "administrador": menu_administrador}[rol](conexion, sesion, opcion)
+        except (ValueError, PermissionError, ErrorServicioExterno) as error:
+            print(f"Operación no completada: {error}")
+        except Exception as error:
+            if error.__class__.__module__.startswith("mysql"):
+                print("Error de base de datos. Operación revertida.")
+            else:
+                raise
 
 
 def main():
-    roles = {"1": "empleado", "2": "gerente", "3": "administrador"}
     while True:
         try:
             print("\n=== EcoTech Solutions ===")
-            print("1. Ingresar como Empleado")
-            print("2. Ingresar como Gerente")
-            print("3. Ingresar como Administrador")
+            print("1. Iniciar sesión")
+            print("2. Configuración inicial (solo si no existen cuentas)")
             print("0. Salir")
             opcion = input("Opción: ").strip()
             if opcion == "0":
-                print("Hasta luego.")
                 return
-            rol = roles.get(opcion)
-            if rol is None:
+            if opcion == "2":
+                crear_primer_administrador()
+                continue
+            if opcion != "1":
                 print("Opción no válida.")
-            elif ingresar(rol):
-                menu_rol(rol)
+                continue
+            with Conexion() as conexion:
+                sesion = Autenticacion(conexion).ingresar(
+                    input("Correo: "), getpass("Contraseña: ")
+                )
+            if sesion is None:
+                print("Credenciales incorrectas o cuenta inactiva.")
+                continue
+            menu_rol(Conexion(), sesion)
         except (EOFError, KeyboardInterrupt):
             print("\nHasta luego.")
             return
+        except ValueError as error:
+            print(f"Configuración o entrada inválida: {error}")
+        except ModuleNotFoundError:
+            print("Instale las dependencias con: python -m pip install -r requirements.txt")
+            return
+        except Exception as error:
+            if error.__class__.__module__.startswith("mysql"):
+                print("No se pudo conectar a MySQL.")
+            else:
+                raise
 
 
 if __name__ == "__main__":
