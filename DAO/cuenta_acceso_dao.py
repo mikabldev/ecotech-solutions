@@ -1,4 +1,4 @@
-"""Cuentas con conexión DB-API (marcadores ?); transacciones a cargo del llamador.
+"""Cuentas con conexión DB-API (marcadores %s); transacciones a cargo del llamador.
 
 Esquema previsto: id_usuario, id_empleado, correo, clave_hash, rol, activo.
 El servicio de autenticación genera y verifica el hash.
@@ -32,14 +32,14 @@ class CuentaAccesoDAO:
             raise ValueError("El empleado debe tener un ID positivo.")
         cursor = self.conexion.execute(
             "INSERT INTO cuenta_acceso (id_empleado, correo, clave_hash, rol, activo) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "VALUES (%s, %s, %s, %s, %s)",
             (id_empleado, correo.strip().lower(), clave_hash, rol, int(activo)),
         )
         return cursor.lastrowid
 
     def buscar_por_id(self, id_usuario):
         fila = self.conexion.execute(
-            f"SELECT {self.COLUMNAS} FROM cuenta_acceso WHERE id_usuario = ?",
+            f"SELECT {self.COLUMNAS} FROM cuenta_acceso WHERE id_usuario = %s",
             (id_usuario,),
         ).fetchone()
         return self._cuenta(fila)
@@ -48,7 +48,7 @@ class CuentaAccesoDAO:
         if not isinstance(correo, str) or not correo.strip():
             return None
         fila = self.conexion.execute(
-            f"SELECT {self.COLUMNAS} FROM cuenta_acceso WHERE correo = ?",
+            f"SELECT {self.COLUMNAS} FROM cuenta_acceso WHERE correo = %s",
             (correo.strip().lower(),),
         ).fetchone()
         return self._cuenta(fila)
@@ -57,14 +57,14 @@ class CuentaAccesoDAO:
         if not isinstance(clave_hash, str) or not clave_hash.strip():
             raise ValueError("Se requiere un hash de contraseña.")
         cursor = self.conexion.execute(
-            "UPDATE cuenta_acceso SET clave_hash = ? WHERE id_usuario = ?",
+            "UPDATE cuenta_acceso SET clave_hash = %s WHERE id_usuario = %s",
             (clave_hash, id_usuario),
         )
         return cursor.rowcount > 0
 
     def cambiar_estado(self, id_usuario, activo):
         cursor = self.conexion.execute(
-            "UPDATE cuenta_acceso SET activo = ? WHERE id_usuario = ?",
+            "UPDATE cuenta_acceso SET activo = %s WHERE id_usuario = %s",
             (int(bool(activo)), id_usuario),
         )
         return cursor.rowcount > 0
