@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS departamento (
  nombre VARCHAR(150) NOT NULL UNIQUE,
  descripcion TEXT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS empleado (
  id_empleado INT AUTO_INCREMENT PRIMARY KEY,
  rut VARCHAR(20) NOT NULL UNIQUE,
@@ -16,6 +17,7 @@ CREATE TABLE IF NOT EXISTS empleado (
  activo BOOLEAN NOT NULL DEFAULT TRUE,
  FOREIGN KEY (id_departamento) REFERENCES departamento(id_departamento)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS proyecto (
  id_proyecto INT AUTO_INCREMENT PRIMARY KEY,
  nombre VARCHAR(150) NOT NULL,
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS proyecto (
  longitud DOUBLE,
  activo BOOLEAN NOT NULL DEFAULT TRUE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS asignacion_proyecto (
  id_asignacion INT AUTO_INCREMENT PRIMARY KEY,
  id_empleado INT NOT NULL,
@@ -37,6 +40,7 @@ CREATE TABLE IF NOT EXISTS asignacion_proyecto (
  FOREIGN KEY (id_empleado) REFERENCES empleado(id_empleado),
  FOREIGN KEY (id_proyecto) REFERENCES proyecto(id_proyecto)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS registro_tiempo (
  id_registro INT AUTO_INCREMENT PRIMARY KEY,
  id_empleado INT NOT NULL,
@@ -48,6 +52,7 @@ CREATE TABLE IF NOT EXISTS registro_tiempo (
  FOREIGN KEY (id_proyecto) REFERENCES proyecto(id_proyecto),
  CHECK (horas > 0 AND horas <= 24)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS cuenta_acceso (
  id_usuario INT AUTO_INCREMENT PRIMARY KEY,
  id_empleado INT NOT NULL UNIQUE,
@@ -57,6 +62,7 @@ CREATE TABLE IF NOT EXISTS cuenta_acceso (
  activo BOOLEAN NOT NULL DEFAULT TRUE,
  FOREIGN KEY (id_empleado) REFERENCES empleado(id_empleado)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS consulta_externa (
  id_consulta INT AUTO_INCREMENT PRIMARY KEY,
  tipo ENUM('clima','tipo_cambio') NOT NULL,

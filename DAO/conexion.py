@@ -53,7 +53,7 @@ class Conexion:
             cursor.close()
 
     def crear_tablas(self):
-        """Aplica el esquema MySQL sin eliminar tablas existentes."""
+        # Aplica el esquema MySQL sin eliminar tablas existentes
         sql = (Path(__file__).resolve().parent.parent / "BASE" / "ecotech_base.sql").read_text(encoding="utf-8")
         for sentencia in sql.split(";"):
             if sentencia.strip():
