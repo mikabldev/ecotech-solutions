@@ -11,10 +11,15 @@ datos llamada `ecotech` (o define otro nombre en `ECOTECH_DB_NAME`) y configura
 `Conexion().crear_tablas()`. No incluyas credenciales reales en el repositorio.
 
 Las escrituras se confirman al salir normalmente de `with Conexion() as conexion`
-y se revierten si ocurre una excepción. El menú de `main.py` todavía usa cuentas
-de demostración y no autentica contra MySQL.
+y se revierten si ocurre una excepción. `main.py` permite crear la primera cuenta
+administradora cuando la tabla de cuentas está vacía y luego inicia sesión contra
+MySQL. La contraseña se guarda como hash PBKDF2 con sal. La cuenta inicial debe
+crearse desde una terminal local confiable.
 
-Sistema académico de gestión de empleados y proyectos. Actualmente están implementados los servicios de clima y conversión de monedas. El modelo de dominio, los menús, la autenticación y la persistencia siguen pendientes; estos servicios no constituyen todavía la aplicación completa ni acreditan acceso autenticado o almacenamiento local.
+Sistema académico de gestión de empleados y proyectos. Incluye DTO, DAO MySQL,
+autenticación por roles, menús de consola y servicios de clima y conversión.
+La integración completa requiere verificar los flujos con una instancia MySQL.
+La exportación de reportes a PDF o Excel sigue pendiente.
 
 ## Preparación
 
@@ -83,10 +88,7 @@ Entradas o ubicaciones inválidas producen ValueError (incluida UbicacionAmbigua
 - [Decisiones técnicas](./DOCS/decisiones_tecnicas.md).
 - [Matriz de trazabilidad](./DOCS/matriz_trazabilidad.md).
 - [Preparación de defensa](./DOCS/defensa_individual.md).
-- [Bitácora de IA](./DOCS/bitacora_ia.md): completar con la revisión real del equipo antes de adoptar el código.
-
-Documentación de proveedores consultada el 5 de diciembre de 2026:
-
+- [Bitácora de IA](./DOCS/bitacora_ia.md).
 - [Open-Meteo Forecast API](https://open-meteo.com/en/docs).
 - [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api).
 - [findic.cl y sus indicadores](https://findic.cl/docs/).
